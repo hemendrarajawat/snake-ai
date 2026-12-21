@@ -1,63 +1,77 @@
 name: Python Package using Conda
 
-on: [push]
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build-linux:
     runs-on: ubuntu-latest
 
-    defaults:
-      run:
-        shell: bash -l {0}
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Conda Path
-        run: |
-          echo "$CONDA/bin" >> $GITHUB_PATH
+      - name: Set up Miniconda
+        uses: conda-incubator/setup-miniconda@v3
+        with:
+          auto-update-conda: false
+          channels: conda-forge
+          channel-priority: strict
+          auto-activate-base: true
 
       - name: Install dependencies
         run: |
-          conda env update --file environment.yml --name base
-          conda install -n base -y black flake8 pytest
+          conda env update --name snake-ai --file environment.yml
 
       - name: Check Environment
         run: |
           echo "Python version:"
-          python --version
+          conda run --no-capture-output -n snake-ai python --version
 
           echo "Conda info:"
-          conda info
+          conda run --no-capture-output -n snake-ai conda info
 
           echo "Conda list:"
-          conda list
+          conda run --no-capture-output -n snake-ai conda list
 
       - name: Check formatting with Black
         run: |
-          conda run -n base black --check .
+          conda run --no-capture-output -n snake-ai black --check .
 
       - name: Lint with flake8
         run: |
-          conda run -n base flake8 . \
+          conda run --no-capture-output -n snake-ai flake8 . \
             --count \
             --select=E9,F63,F7,F82 \
             --show-source \
             --statistics
 
-          conda run -n base flake8 . \
+          conda run --no-capture-output -n snake-ai flake8 . \
             --count \
             --exit-zero \
             --max-complexity=10 \
             --max-line-length=127 \
             --statistics
 
-      - name: Test with pytest
+      - name: Test with pytest and generate coverage
+        env:
+          SDL_VIDEODRIVER: dummy
+          SDL_AUDIODRIVER: dummy
         run: |
           set +e
-          conda run -n base pytest
+          conda run --no-capture-output -n snake-ai pytest \
+            --cov=. \
+            --cov-report=xml \
+            --cov-report=html \
+            --cov-report=term-missing
           exit_code=$?
+          set -e
 
           if [ "$exit_code" -eq 5 ]; then
             echo "No tests discovered yet."
@@ -65,3 +79,22 @@ jobs:
           elif [ "$exit_code" -ne 0 ]; then
             exit $exit_code
           fi
+
+          if [ -f .coverage ]; then
+            {
+              echo "### Test Coverage"
+              echo ""
+              conda run --no-capture-output -n snake-ai coverage report --format=markdown || true
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload coverage artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-report
+          path: |
+            coverage.xml
+            htmlcov/
+          if-no-files-found: ignore
+          retention-days: 14
