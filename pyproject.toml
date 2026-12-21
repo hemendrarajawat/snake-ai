@@ -1,0 +1,11 @@
+[tool.coverage.run]
+source = ["."]
+omit = [
+    "tests/*",
+    "env/*",
+    ".venv/*",
+]
+
+[tool.coverage.report]
+show_missing = true
+skip_empty = true
